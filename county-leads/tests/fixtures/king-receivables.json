@@ -1,0 +1,44 @@
+[
+  {
+    "account_number": "019430000012",
+    "bill_year": "2025",
+    "receivable_type": "R",
+    "billed_amount": "0000008500",
+    "paid_amount": "0000000000"
+  },
+  {
+    "account_number": "019430000012",
+    "bill_year": "2024",
+    "receivable_type": "R",
+    "billed_amount": "0000001000",
+    "paid_amount": "0000000500"
+  },
+  {
+    "account_number": "111111111112",
+    "bill_year": "2026",
+    "receivable_type": "R",
+    "billed_amount": "0000005000",
+    "paid_amount": "0000000000"
+  },
+  {
+    "account_number": "222222222212",
+    "bill_year": "2025",
+    "receivable_type": "R",
+    "billed_amount": "0000005000",
+    "paid_amount": "0000005000"
+  },
+  {
+    "account_number": "333333333312",
+    "bill_year": "2025",
+    "receivable_type": "P",
+    "billed_amount": "0000005000",
+    "paid_amount": "0000000000"
+  },
+  {
+    "account_number": "444444444412",
+    "bill_year": "2025",
+    "receivable_type": "R",
+    "billed_amount": "nope",
+    "paid_amount": "0000000000"
+  }
+]

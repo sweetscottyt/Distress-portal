@@ -1,0 +1,19 @@
+{
+  "features": [
+    {
+      "attributes": {
+        "PIN": "0194300000",
+        "ADDR_FULL": "611 SW 5TH CT",
+        "CTYNAME": "Renton",
+        "ZIP5": "98057"
+      }
+    },
+    {
+      "attributes": {
+        "PIN": "",
+        "ADDR_FULL": "1 MAIN ST",
+        "CTYNAME": "Renton"
+      }
+    }
+  ]
+}
