@@ -117,6 +117,7 @@ const top = queryJobRows(db, finished.id, {
   confidence: null,
   imageSource: null,
   q: null,
+  sfr: "all",
 });
 for (const row of top.rows) {
   const dto = toRowDto(row, config.publicBaseUrl);

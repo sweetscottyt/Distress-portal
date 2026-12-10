@@ -11,6 +11,8 @@ const valid = JSON.stringify({
   yard: "thin",
   exterior: "intact",
   vacant_signs: false,
+  property_type: "single_family",
+  is_single_family: true,
 });
 
 function budget(log: number[] = []): Budget {
@@ -52,7 +54,7 @@ describe("scoring with mocked imagery", () => {
     const imagery: ImageryClient = {
       async streetViewMetadata() {
         calls.push("meta");
-        return "none";
+        return { status: "none" as const };
       },
       async fetchStreetView() {
         calls.push("street");
@@ -72,7 +74,7 @@ describe("scoring with mocked imagery", () => {
     };
     const charges: number[] = [];
     const outcome = await scoreAddress({
-      address: "100 Garden Ave, Renton, WA 98058",
+      target: { address: "100 Garden Ave, Renton, WA 98058", house: null },
       imagery,
       vision,
       budget: budget(charges),
@@ -91,7 +93,7 @@ describe("scoring with mocked imagery", () => {
     let visionCalls = 0;
     const imagery: ImageryClient = {
       async streetViewMetadata() {
-        return "ok";
+        return { status: "ok" as const, pano: null, heading: null };
       },
       async fetchStreetView() {
         return { bytes: Buffer.alloc(1200, 2), contentType: "image/jpeg" };
@@ -113,7 +115,7 @@ describe("scoring with mocked imagery", () => {
     };
     const charges: number[] = [];
     const outcome = await scoreAddress({
-      address: "200 Main St, Moses Lake, WA 98837",
+      target: { address: "200 Main St, Moses Lake, WA 98837", house: null },
       imagery,
       vision,
       budget: budget(charges),
@@ -133,10 +135,10 @@ describe("scoring with mocked imagery", () => {
   it("stops before a paid call when the budget reserve is refused", async () => {
     let satellite = 0;
     const outcome = await scoreAddress({
-      address: "1 Main, Renton, WA",
+      target: { address: "1 Main, Renton, WA", house: null },
       imagery: {
         async streetViewMetadata() {
-          return "none";
+          return { status: "none" as const };
         },
         async fetchStreetView() {
           throw new Error("no");
@@ -159,10 +161,10 @@ describe("scoring with mocked imagery", () => {
     const charges: number[] = [];
     const store = images();
     const outcome = await scoreAddress({
-      address: "1 Main, Renton, WA",
+      target: { address: "1 Main, Renton, WA", house: null },
       imagery: {
         async streetViewMetadata() {
-          return "ok";
+          return { status: "ok" as const, pano: null, heading: null };
         },
         async fetchStreetView() {
           throw new NoImageError("none");

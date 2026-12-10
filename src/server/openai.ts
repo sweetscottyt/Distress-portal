@@ -14,8 +14,23 @@ const VISION_SCHEMA = {
     yard: { type: "string" },
     exterior: { type: "string" },
     vacant_signs: { type: "boolean" },
+    property_type: {
+      type: "string",
+      enum: ["single_family", "multi_family", "commercial", "vacant_land", "not_visible"],
+    },
+    is_single_family: { type: "boolean" },
   },
-  required: ["score", "confidence", "reasons", "roof", "yard", "exterior", "vacant_signs"],
+  required: [
+    "score",
+    "confidence",
+    "reasons",
+    "roof",
+    "yard",
+    "exterior",
+    "vacant_signs",
+    "property_type",
+    "is_single_family",
+  ],
 } as const;
 
 export type VisionImage = { label: string; bytes: Buffer; contentType: string };
@@ -26,7 +41,10 @@ export function buildVisionBody(input: {
   satelliteMissing: boolean;
   streetViewMissing: boolean;
 }) {
-  const lines = [`Property address: ${input.address}.`, "Score this single house only."];
+  const lines = [
+    `Property address: ${input.address}.`,
+    "Classify property_type and is_single_family from what is visible, then score physical distress.",
+  ];
   if (input.streetViewMissing) {
     lines.push("Street view has no coverage. Only the satellite image is available.");
   }
@@ -48,7 +66,7 @@ export function buildVisionBody(input: {
   return {
     model: VISION_MODEL,
     temperature: 0,
-    max_tokens: 500,
+    max_tokens: 700,
     response_format: {
       type: "json_schema",
       json_schema: {

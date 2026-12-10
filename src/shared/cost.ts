@@ -36,6 +36,9 @@ export const OUTPUT_TOKENS_ESTIMATE = 150;
 
 export const STREET_VIEW_MICRO = Math.round(STREET_VIEW_STATIC_USD * MICRO);
 export const MAPS_STATIC_MICRO = Math.round(MAPS_STATIC_USD * MICRO);
+/** Geocoding API list price, $5 / 1,000. Charged only when coordinates are not in the file and the API accepts the call. */
+export const GEOCODE_USD = 5 / 1000;
+export const GEOCODE_MICRO = Math.round(GEOCODE_USD * MICRO);
 
 export const REFERENCE_PER_10K_USD = 150;
 

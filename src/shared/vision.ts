@@ -1,4 +1,5 @@
-import type { Confidence, VisionScore } from "./types.js";
+import { enforceSingleFamilyConfidence, sfrFlagFor } from "./propertyType.js";
+import { PROPERTY_TYPES, type Confidence, type PropertyType, type VisionScore } from "./types.js";
 
 const CONFIDENCE = new Set<Confidence>(["low", "medium", "high"]);
 
@@ -45,17 +46,32 @@ export function parseVisionResult(input: unknown): ParseResult {
   if (typeof record.vacant_signs !== "boolean") {
     return fail("vacant_signs must be a boolean.");
   }
+  if (typeof record.property_type !== "string" || !(PROPERTY_TYPES as readonly string[]).includes(record.property_type)) {
+    return fail("property_type must be single_family, multi_family, commercial, vacant_land, or not_visible.");
+  }
+  if (typeof record.is_single_family !== "boolean") {
+    return fail("is_single_family must be a boolean.");
+  }
+
+  const propertyType = record.property_type as PropertyType;
+  const isSingleFamily = record.is_single_family;
+  const scored = enforceSingleFamilyConfidence({
+    score,
+    confidence,
+    reasons,
+    roof: record.roof as string,
+    yard: record.yard as string,
+    exterior: record.exterior as string,
+    vacant_signs: record.vacant_signs,
+    property_type: propertyType,
+    is_single_family: isSingleFamily,
+  });
 
   return {
     ok: true,
     value: {
-      score,
-      confidence,
-      reasons,
-      roof: record.roof as string,
-      yard: record.yard as string,
-      exterior: record.exterior as string,
-      vacant_signs: record.vacant_signs,
+      ...scored,
+      sfr_flag: sfrFlagFor(propertyType, isSingleFamily),
     },
   };
 }

@@ -14,6 +14,8 @@ describe("column alias detection", () => {
       mailing: "Mailing Address",
       fullAddress: null,
       rowId: null,
+      latitude: null,
+      longitude: null,
     };
     expect(detectColumns(headers)).toEqual(expected);
     expect(detectColumns(reversed)).toEqual(expected);
@@ -36,6 +38,17 @@ describe("column alias detection", () => {
     expect(mapping.apn).toBe("APN");
     expect(mapping.mailing).toBe("Owner Mailing Address");
     expect(mapping.address).toBeNull();
+  });
+
+  it("detects latitude and longitude aliases without using column position", () => {
+    const headers = ["Longitude", "Owner", "Latitude", "Address"];
+    const mapping = detectColumns(headers);
+    expect(mapping.latitude).toBe("Latitude");
+    expect(mapping.longitude).toBe("Longitude");
+    expect(mapping.address).toBe("Address");
+    expect(detectColumns(["lat", "lon", "City"]).latitude).toBe("lat");
+    expect(detectColumns(["lat", "lon", "City"]).longitude).toBe("lon");
+    expect(detectColumns(["lng", "Property Address"]).longitude).toBe("lng");
   });
 
   it("normalizes punctuation and underscores before matching", () => {

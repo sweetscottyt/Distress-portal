@@ -28,6 +28,12 @@ export function sourceLabel(source: string | null): string {
   return "—";
 }
 
+export function flagLabel(flag: string | null): string | null {
+  if (flag === "not_single_family") return "Not a house";
+  if (flag === "not_visible") return "Not visible";
+  return null;
+}
+
 export function statusLabel(status: string, pauseReason: string | null): string {
   if (status === "paused" && pauseReason === "cap") return "Paused at cap";
   if (status === "paused") return "Paused";

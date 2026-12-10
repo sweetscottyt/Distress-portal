@@ -2,6 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { MAX_ROW_ATTEMPTS, backoffMs } from "../shared/backoff.js";
+import { imageryCacheKey, parseLatLng } from "../shared/coords.js";
+import { GEOCODE_MICRO } from "../shared/cost.js";
+import type { LatLng } from "../shared/heading.js";
+import { GEOCODE_NOTICE } from "../shared/propertyType.js";
 import { VisionValidationError } from "../shared/vision.js";
 import type { AppConfig } from "./config.js";
 import {
@@ -12,6 +16,7 @@ import {
   delayRow,
   failJob,
   getCache,
+  getGeocodeCache,
   getImage,
   getJob,
   imagesDir,
@@ -22,10 +27,13 @@ import {
   markRowRetry,
   maybeFinish,
   nowIso,
+  putGeocodeCache,
   refreshCounts,
   releaseRow,
   reserveSpend,
   resetProcessing,
+  saveRowTarget,
+  setGeocodeNotice,
   tryLockAddress,
   unlockAddress,
   updateRowProgress,
@@ -38,7 +46,7 @@ import { FatalApiError, RetryableError } from "./errors.js";
 import { createGoogleImagery } from "./google.js";
 import { createVisionClient } from "./openai.js";
 import { redactSecrets } from "./redact.js";
-import { scoreAddress, type ImageryClient, type VisionClient } from "./scoring.js";
+import { scoreAddress, StopError, type ImageryClient, type VisionClient } from "./scoring.js";
 import { sleep } from "./sleep.js";
 
 export class JobRunner {
@@ -153,23 +161,11 @@ export class JobRunner {
 
     let locked = false;
     try {
-      if (!row.imagery_checked) {
-        const cached = getCache(this.db, row.normalized_address);
-        if (cached) {
-          this.applyCache(job.id, row.id, cached);
-          return;
-        }
-        if (!tryLockAddress(this.db, row.normalized_address, row.id)) {
-          delayRow(this.db, row.id, 1500);
-          return;
-        }
-        locked = true;
-        const again = getCache(this.db, row.normalized_address);
-        if (again) {
-          this.applyCache(job.id, row.id, again);
-          return;
-        }
+      if (!tryLockAddress(this.db, row.normalized_address, row.id)) {
+        delayRow(this.db, row.id, 1500);
+        return;
       }
+      locked = true;
 
       const budget = {
         reserve: (micro: number) => {
@@ -189,8 +185,23 @@ export class JobRunner {
         },
       };
 
+      let house = this.rowHouse(row);
+      if (!row.imagery_checked && !house) {
+        house = await this.resolveHouse(job.id, row, imagery, budget);
+      }
+      const cacheKey = imageryCacheKey(row.normalized_address, house);
+      saveRowTarget(this.db, row.id, house, cacheKey);
+
+      if (!row.imagery_checked) {
+        const cached = getCache(this.db, cacheKey);
+        if (cached) {
+          this.applyCache(job.id, row.id, cached);
+          return;
+        }
+      }
+
       const outcome = await scoreAddress({
-        address: row.display_address,
+        target: { address: row.display_address, house },
         imagery,
         vision,
         budget,
@@ -224,6 +235,9 @@ export class JobRunner {
           error: "No imagery available",
           streetviewId: outcome.progress.streetviewId,
           satelliteId: outcome.progress.satelliteId,
+          latitude: house?.lat ?? null,
+          longitude: house?.lng ?? null,
+          cacheKey,
         });
         refreshCounts(this.db, job.id);
         maybeFinish(this.db, job.id);
@@ -244,12 +258,24 @@ export class JobRunner {
         error: null,
         streetviewId: outcome.progress.streetviewId,
         satelliteId: outcome.progress.satelliteId,
+        propertyType: visionResult.property_type,
+        isSingleFamily: visionResult.is_single_family ? 1 : 0,
+        sfrFlag: visionResult.sfr_flag,
+        latitude: house?.lat ?? null,
+        longitude: house?.lng ?? null,
+        cacheKey,
       });
       const paid = this.db.prepare(`SELECT cost_micro FROM job_rows WHERE id = ?`).get(row.id) as
         | { cost_micro: number }
         | undefined;
       upsertCache(this.db, {
+        cache_key: cacheKey,
         normalized_address: row.normalized_address,
+        latitude: house?.lat ?? null,
+        longitude: house?.lng ?? null,
+        property_type: visionResult.property_type,
+        is_single_family: visionResult.is_single_family ? 1 : 0,
+        sfr_flag: visionResult.sfr_flag,
         score: visionResult.score,
         confidence: visionResult.confidence,
         reasons_json: JSON.stringify(visionResult.reasons),
@@ -266,6 +292,10 @@ export class JobRunner {
       refreshCounts(this.db, job.id);
       maybeFinish(this.db, job.id);
     } catch (err) {
+      if (err instanceof StopError) {
+        releaseRow(this.db, row.id);
+        return;
+      }
       if (err instanceof FatalApiError) {
         failJob(this.db, job.id, this.safe(err));
         releaseRow(this.db, row.id);
@@ -295,7 +325,38 @@ export class JobRunner {
     }
   }
 
-  private applyCache(jobId: string, rowId: number, cache: ReturnType<typeof getCache> & object): void {
+  private rowHouse(row: JobRow): LatLng | null {
+  return parseLatLng(row.latitude, row.longitude);
+}
+
+private async resolveHouse(
+  jobId: string,
+  row: JobRow,
+  imagery: ImageryClient,
+  budget: { reserve: (micro: number) => boolean; refund: (micro: number) => void },
+): Promise<LatLng | null> {
+  const remembered = getGeocodeCache(this.db, row.normalized_address);
+  if (remembered) {
+    return parseLatLng(remembered.latitude, remembered.longitude);
+  }
+  if (getJob(this.db, jobId)?.geocode_notice) return null;
+  if (!budget.reserve(GEOCODE_MICRO)) throw new StopError();
+  try {
+    const geo = await imagery.geocode(row.display_address);
+    if (geo && "denied" in geo) {
+      budget.refund(GEOCODE_MICRO);
+      setGeocodeNotice(this.db, jobId, GEOCODE_NOTICE);
+      return null;
+    }
+    putGeocodeCache(this.db, row.normalized_address, geo);
+    return geo;
+  } catch (err) {
+    budget.refund(GEOCODE_MICRO);
+    throw err;
+  }
+}
+
+private applyCache(jobId: string, rowId: number, cache: ReturnType<typeof getCache> & object): void {
     if (!cache) return;
     markRowDone(this.db, rowId, {
       score: cache.score,
@@ -310,6 +371,12 @@ export class JobRunner {
       error: null,
       streetviewId: cache.streetview_image_id,
       satelliteId: cache.satellite_image_id,
+      propertyType: cache.property_type,
+      isSingleFamily: cache.is_single_family,
+      sfrFlag: cache.sfr_flag,
+      latitude: cache.latitude,
+      longitude: cache.longitude,
+      cacheKey: cache.cache_key,
     });
     refreshCounts(this.db, jobId);
     maybeFinish(this.db, jobId);

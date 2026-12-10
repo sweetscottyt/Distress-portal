@@ -15,9 +15,9 @@ RUN npm run build \
   && node --input-type=module -e "import Database from 'better-sqlite3'; const d = new Database(':memory:'); d.close();"
 
 ENV NODE_ENV=production
-ENV PORT=3000
-EXPOSE 3000
 
+# Railway injects PORT at runtime (often 8080). The process binds to that value.
+# 3000 is only the in-app fallback when PORT is unset, such as a local docker run.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 

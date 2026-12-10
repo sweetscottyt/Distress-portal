@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { composeAddress } from "../shared/address.js";
 import { mappingError, sanitizeMapping } from "../shared/columns.js";
-import { estimateUncached, MICRO, REFERENCE_PER_10K_USD } from "../shared/cost.js";
+import { imageryCacheKey, parseLatLng } from "../shared/coords.js";
+import { estimateUncached, GEOCODE_MICRO, MICRO, REFERENCE_PER_10K_USD } from "../shared/cost.js";
 import { resolveRowId } from "../shared/rowId.js";
-import type { ColumnMapping, ImageSource } from "../shared/types.js";
+import type { ColumnMapping, ImageSource, SfrFlag } from "../shared/types.js";
 import { imageUrl } from "../shared/output.js";
 import {
   getCache,
+  getGeocodeCache,
   getJob,
   getUpload,
   insertJob,
@@ -46,6 +48,7 @@ export type JobDto = {
   startedAt: string | null;
   finishedAt: string | null;
   error: string | null;
+  geocodeNotice: string | null;
 };
 
 export function toJobDto(job: JobRecord): JobDto {
@@ -67,6 +70,7 @@ export function toJobDto(job: JobRecord): JobDto {
     startedAt: job.started_at,
     finishedAt: job.finished_at,
     error: job.error,
+    geocodeNotice: job.geocode_notice,
   };
 }
 
@@ -91,6 +95,12 @@ function cacheFields(cache: CacheRecord): Pick<
   | "has_street_view"
   | "from_cache"
   | "error"
+  | "latitude"
+  | "longitude"
+  | "cache_key"
+  | "property_type"
+  | "is_single_family"
+  | "sfr_flag"
 > {
   const source = cache.image_source;
   return {
@@ -109,7 +119,30 @@ function cacheFields(cache: CacheRecord): Pick<
     has_street_view: source === "streetview+satellite" || source === "streetview-only" ? 1 : 0,
     from_cache: 1,
     error: null,
+    latitude: cache.latitude,
+    longitude: cache.longitude,
+    cache_key: cache.cache_key,
+    property_type: cache.property_type,
+    is_single_family: cache.is_single_family,
+    sfr_flag: cache.sfr_flag,
   };
+}
+
+function knownHouse(
+  db: PortalDb,
+  normalized: string,
+  original: Record<string, string>,
+  mapping: ColumnMapping,
+) {
+  const fromFile = parseLatLng(
+    mapping.latitude ? original[mapping.latitude] : null,
+    mapping.longitude ? original[mapping.longitude] : null,
+  );
+  if (fromFile) return { house: fromFile, geocodeKnown: true };
+  const remembered = getGeocodeCache(db, normalized);
+  if (!remembered) return { house: null, geocodeKnown: false };
+  if (remembered.latitude == null || remembered.longitude == null) return { house: null, geocodeKnown: true };
+  return { house: { lat: remembered.latitude, lng: remembered.longitude }, geocodeKnown: true };
 }
 
 export function estimateUpload(db: PortalDb, uploadId: string, rawMapping: Partial<ColumnMapping>) {
@@ -123,6 +156,7 @@ export function estimateUpload(db: PortalDb, uploadId: string, rawMapping: Parti
   let total = 0;
   let cached = 0;
   let missingAddress = 0;
+  let needsGeocode = 0;
   let afterId = 0;
   for (;;) {
     const batch = listUploadRows(db, uploadId, afterId, 500);
@@ -131,27 +165,40 @@ export function estimateUpload(db: PortalDb, uploadId: string, rawMapping: Parti
       total += 1;
       const original = JSON.parse(row.original_json) as Record<string, string>;
       const { normalized } = composeAddress(original, mapping);
-      if (!normalized) missingAddress += 1;
-      else if (getCache(db, normalized)) cached += 1;
+      if (!normalized) {
+        missingAddress += 1;
+        continue;
+      }
+      const located = knownHouse(db, normalized, original, mapping);
+      const hit = located.geocodeKnown ? getCache(db, imageryCacheKey(normalized, located.house)) : undefined;
+      if (hit) cached += 1;
+      else if (!located.geocodeKnown) needsGeocode += 1;
     }
     afterId = batch[batch.length - 1]?.id ?? afterId;
   }
   const billable = total - cached - missingAddress;
   const estimate = estimateUncached(billable);
+  const geocodeUsd = (needsGeocode * GEOCODE_MICRO) / MICRO;
   return {
     total,
     cached,
     missingAddress,
     billable,
-    estimatedUsd: estimate.usd,
+    needsGeocode,
+    estimatedUsd: estimate.usd + geocodeUsd,
     breakdown: {
       metadataUsd: estimate.metadataUsd,
       streetViewUsd: estimate.streetViewUsd,
       satelliteUsd: estimate.satelliteUsd,
       gptUsd: estimate.gptUsd,
+      geocodeUsd,
       perPropertyUsd: estimate.perPropertyUsd,
     },
-    reference: `About $${REFERENCE_PER_10K_USD} per 10,000 properties with street-level coverage. This estimate assumes every unscored property has street view; satellite-only rows cost less. Coverage checks are free, and cached addresses are not charged again.`,
+    reference: `About $${REFERENCE_PER_10K_USD} per 10,000 properties with street-level coverage. This estimate assumes every unscored property has street view; satellite-only rows cost less. Coverage checks are free, and cached addresses are not charged again.${
+      needsGeocode
+        ? " Geocoding is included only for rows without coordinates, and only if that API is enabled."
+        : ""
+    }`,
     mapping,
   };
 }
@@ -199,7 +246,9 @@ export function createJob(
         const existing = mapping.rowId ? original[mapping.rowId] : "";
         const { id: distressRowId } = resolveRowId(existing);
         const apn = mapping.apn ? String(original[mapping.apn] ?? "").trim() : "";
-        let fields: Omit<NewJobRow, "job_id" | "upload_row_id" | "row_index" | "distress_row_id" | "normalized_address" | "display_address" | "apn" | "updated_at">;
+        const located = normalized ? knownHouse(db, normalized, original, mapping) : { house: null, geocodeKnown: true };
+        const cacheKey = normalized ? imageryCacheKey(normalized, located.house) : "";
+        let fields: Omit<NewJobRow, "job_id" | "upload_row_id" | "row_index" | "distress_row_id" | "normalized_address" | "display_address" | "apn" | "updated_at" | "latitude" | "longitude" | "cache_key">;
         if (!normalized) {
           fields = {
             status: "done",
@@ -217,10 +266,13 @@ export function createJob(
             has_street_view: 0,
             from_cache: 0,
             error: "Missing address",
+            property_type: null,
+            is_single_family: null,
+            sfr_flag: null,
           };
           done += 1;
         } else {
-          const hit = getCache(db, normalized);
+          const hit = located.geocodeKnown ? getCache(db, cacheKey) : undefined;
           if (hit) {
             fields = cacheFields(hit);
             done += 1;
@@ -242,6 +294,9 @@ export function createJob(
               has_street_view: 0,
               from_cache: 0,
               error: null,
+              property_type: null,
+              is_single_family: null,
+              sfr_flag: null,
             };
             pending += 1;
           }
@@ -255,6 +310,9 @@ export function createJob(
           display_address: display,
           apn,
           updated_at: now,
+          latitude: located.house?.lat ?? null,
+          longitude: located.house?.lng ?? null,
+          cache_key: cacheKey,
           ...fields,
         });
         total += 1;
@@ -284,6 +342,7 @@ export function createJob(
       started_at: now,
       finished_at: status === "completed" ? now : null,
       error: null,
+      geocode_notice: null,
     });
   });
   tx();
@@ -319,6 +378,9 @@ export function toRowDto(row: JobRow, publicBaseUrl: string) {
     exterior: row.exterior,
     vacantSigns: row.vacant_signs == null ? null : row.vacant_signs === 1,
     imageSource: (row.image_source as ImageSource | null) ?? null,
+    propertyType: row.property_type,
+    isSingleFamily: row.is_single_family == null ? null : row.is_single_family === 1,
+    sfrFlag: (row.sfr_flag as SfrFlag | null) ?? null,
     fromCache: row.from_cache === 1,
     error: row.error,
     attempts: row.attempts,

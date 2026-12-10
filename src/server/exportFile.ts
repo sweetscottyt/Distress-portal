@@ -26,6 +26,9 @@ function fieldsOf(row: ExportJoin, publicBaseUrl: string): ExportFields {
     imageSource: row.image_source,
     streetviewUrl: imageUrl(publicBaseUrl, row.streetview_image_id),
     satelliteUrl: imageUrl(publicBaseUrl, row.satellite_image_id),
+    propertyType: row.property_type,
+    isSingleFamily: row.is_single_family == null ? null : row.is_single_family === 1,
+    sfrFlag: row.sfr_flag,
   };
 }
 

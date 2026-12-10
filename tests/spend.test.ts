@@ -40,6 +40,7 @@ describe("spend cap", () => {
       started_at: now,
       finished_at: null,
       error: null,
+      geocode_notice: null,
     });
     expect(reserveSpend(db, "job-1", 100)).toBe(true);
     expect(getJob(db, "job-1")?.spend_micro).toBe(900);
@@ -57,5 +58,6 @@ describe("spend cap", () => {
     expect(config.sessionSecret).toBe("s3cret-value");
     expect(config.sessionSecretWasGenerated).toBe(false);
     expect(() => loadConfig({ NODE_ENV: "development" })).toThrow(/PORTAL_PASSWORD is required/);
+    expect(loadConfig({ NODE_ENV: "development", PORTAL_PASSWORD: "pw", PORT: "8080" }).port).toBe(8080);
   });
 });
