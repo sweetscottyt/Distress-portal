@@ -15,8 +15,16 @@ export function safeUrl(value: string): string {
 }
 
 export function safeError(err: unknown): string {
-  const message = err instanceof Error ? err.message : "unknown error";
-  return safeUrl(message).replace(/postgres(?:ql)?:\/\/\S+/gi, "postgres://redacted");
+  const parts: string[] = [];
+  if (err instanceof Error) {
+    parts.push(err.message);
+    const cause = err.cause;
+    if (cause && typeof cause === "object" && "code" in cause && typeof cause.code === "string") parts.push(cause.code);
+    if (cause instanceof Error && cause.message && cause.message !== err.message) parts.push(cause.message);
+  } else {
+    parts.push("unknown error");
+  }
+  return safeUrl(parts.join(": ")).replace(/postgres(?:ql)?:\/\/\S+/gi, "postgres://redacted");
 }
 
 export function buildScraperApiUrl(apiKey: string, targetUrl: string): string {

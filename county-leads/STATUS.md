@@ -52,6 +52,17 @@ Also out of scope, on purpose:
 5. The King County tax figure is derived from billed versus paid. It can include partial payments, abatements, and accounts that are not taxable parcels. It is not the Treasurer's official delinquent roll.
 6. Washington does not record a notice of default. The first public recorder signals used here are the notice of trustee sale and lis pendens.
 
-## Live run
+## Live run (December 10, 2026)
 
-Filled in after the December 10, 2026 run from this service. See the pull request for the count summary. Re-run with `npm run scrape` after `DATABASE_URL` is set.
+One polite pass, then a retry of the two sources that failed the first time. Counts are rows stored, not people's names.
+
+| Source | Result | What came back |
+| --- | --- | --- |
+| Renton code violations | `success` | 585 open cases, 313 parcel leads after merging cases on the same parcel. 293 have a street address from the King County parcel layer. 20 do not (no GIS hit, or the parcel has no situs). |
+| King County tax, derived, Renton only | `success` on retry | 10,745 statewide prior-year rows where billed exceeded paid. 211 of those parcels have a Renton situs. 150 of the 211 have a street address. The first attempt failed: a 50,000-row download dropped the connection (`fetch failed`), and a later attempt aborted because one GIS page listed the same parcel twice (`ON CONFLICT`). The job now pages 5,000 rows at a time and dedupes parcel cache writes. |
+| Grant EagleWeb NOTS and LIS | `success` | Window November 9–December 9, 2026 (Pacific). 5 recorded documents, 7 leads after splitting multi-parcel notices. 0 lis pendens. 0 street addresses. One legal description named Ephrata; the other six have no city. |
+| Columbia Basin Herald | `success`, 0 addresses added | 22 issues in the window, 16 trustee-sale notices parsed. None matched an EagleWeb parcel or instrument number, so those recorder rows stayed without a street. The paper's APN format (for example a 9-digit account) does not line up with the auditor's dashed parcel number, and the instrument numbers in this window did not overlap. |
+| Grant sheriff pending sales | `success` | 1 pending sale. The page gives a road address and a postponement date, and it does not name a city or a parcel. |
+| Grant tax-title workbook | `success` on retry | 25 parcels. No owner and no street address, which is what the file contains. A few cities are inferred when the legal names one place (Grand Coulee, Ephrata). The first attempt stored 0 rows (`success_zero`) because merged header cells made the parser read the empty copy of each column. It now keeps the first column. |
+
+After that load the dashboard had 557 active leads, 24 hot (a Renton parcel with both an open code case and a derived tax balance). Grant County accounts for 33 of the rows: 25 tax-title, 7 pre-foreclosure recorder rows, and 1 sheriff sale.

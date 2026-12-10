@@ -160,6 +160,9 @@ describe("config and outbound URLs", () => {
     expect(proxied.host).toBe("api.scraperapi.com");
     expect(proxied.searchParams.get("url")).toBe("https://example.test/path");
     expect(safeError(new Error("failed postgres://user:secret@localhost/db"))).not.toContain("secret");
+    const failed = new Error("fetch failed");
+    failed.cause = Object.assign(new Error("socket hang up"), { code: "ECONNRESET" });
+    expect(safeError(failed)).toContain("ECONNRESET");
     for (const url of Object.values(SOURCE_URLS)) {
       expect(url).not.toMatch(/wapublicnotices|recordsearch\.kingcounty/);
     }

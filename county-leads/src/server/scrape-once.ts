@@ -12,7 +12,8 @@ const db = await Database.connect(config.databaseUrl);
 const runner = new LeadRunner(db, new PoliteHttp(config.scraperApiKey));
 
 try {
-  const state = await runner.run("all");
+  const which = process.argv[2] || "all";
+  const state = await runner.run(which);
   const leads = await db.listActiveLeads();
   const byType: Record<string, number> = {};
   const byCity: Record<string, number> = {};

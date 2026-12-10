@@ -413,12 +413,13 @@ export class Database {
   }
 
   async upsertParcels(county: string, parcels: Array<ParcelHit & { found: boolean }>): Promise<void> {
-    if (parcels.length === 0) return;
+    const unique = [...new Map(parcels.map((parcel) => [parcel.parcel_norm, parcel])).values()];
+    if (unique.length === 0) return;
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
-      for (let offset = 0; offset < parcels.length; offset += 200) {
-        const chunk = parcels.slice(offset, offset + 200);
+      for (let offset = 0; offset < unique.length; offset += 200) {
+        const chunk = unique.slice(offset, offset + 200);
         const params: unknown[] = [];
         const values = chunk.map((parcel, index) => {
           const base = index * 7;

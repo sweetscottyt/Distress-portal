@@ -104,9 +104,9 @@ export function SourcesPage() {
                   <td className="px-3 py-2 capitalize">{sourceRow.cadence}</td>
                   <td className="px-3 py-2">
                     <span className={`rounded-full px-2 py-0.5 text-xs ${badge.className}`}>{badge.text}</span>
-                    <div className="text-ink/60 mt-1">{when(sourceRow.last_run?.finished_at)}</div>
+                    <div className="text-ink/60 mt-1 whitespace-nowrap">{when(sourceRow.last_run?.finished_at)}</div>
                   </td>
-                  <td className="px-3 py-2">{when(sourceRow.last_success?.finished_at)}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{when(sourceRow.last_success?.finished_at)}</td>
                   <td className="px-3 py-2">{sourceRow.last_run?.rows_found ?? "—"}</td>
                   <td className="px-3 py-2">{sourceRow.last_run?.rows_new ?? "—"}</td>
                   <td className="px-3 py-2 max-w-[240px]">{sourceRow.last_error?.error || "—"}</td>

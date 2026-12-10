@@ -20,12 +20,12 @@ export const kingTax: SourceModule = {
       url.searchParams.set("$select", "account_number,bill_year,receivable_type,billed_amount,paid_amount,tax_status,account_status");
       url.searchParams.set("$where", `receivable_type='R' AND bill_year<'${year}' AND billed_amount > paid_amount`);
       url.searchParams.set("$order", "account_number");
-      url.searchParams.set("$limit", "50000");
+      url.searchParams.set("$limit", "5000");
       url.searchParams.set("$offset", String(offset));
       const page = await ctx.http.getJson<unknown>(url.toString(), { allowProxy: false, timeoutMs: 180000 });
       if (!Array.isArray(page)) throw new Error("Socrata receivables payload was not a list");
       rows.push(...page);
-      if (page.length < 50000) break;
+      if (page.length < 5000) break;
       offset += page.length;
       if (offset > 200000) throw new Error("Socrata pagination exceeded 200000 rows");
     }
