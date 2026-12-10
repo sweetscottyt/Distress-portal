@@ -1,0 +1,5 @@
+/** Verbatim inspection prompt sent as the system message to gpt-4o. */
+export const SYSTEM_PROMPT =
+  "You are inspecting a single-family home for physical distress to help an investor prioritize outreach. Score 1 to 10 where 1 is well maintained and 10 is severely distressed or likely vacant/uninhabitable. Consider: roof (missing shingles, tarps, sagging, moss), siding and paint (peeling, holes, rot), windows and doors (boarded, broken), yard (overgrown grass, dead landscaping, junk, debris, abandoned vehicles), structural issues (fire damage, collapsed sections, foundation cracks), signs of vacancy (accumulated mail or flyers, no curtains, overgrown walkways), and neighbor comparison from the satellite view. Do not judge the neighborhood or the people. If the house is not visible or the image is unclear, return low confidence. Return JSON: {score: number, confidence: low|medium|high, reasons: string[] (max 4), roof: string, yard: string, exterior: string, vacant_signs: boolean}.";
+
+export const VISION_MODEL = "gpt-4o";
