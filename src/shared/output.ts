@@ -19,6 +19,9 @@ export type ExportFields = {
   imageSource: ImageSource | string | null;
   streetviewUrl: string | null;
   satelliteUrl: string | null;
+  propertyType: string | null;
+  isSingleFamily: boolean | null;
+  sfrFlag: string | null;
 };
 
 export function buildExportRecord(
@@ -42,6 +45,10 @@ export function buildExportRecord(
   record.distress_image_source = fields.imageSource;
   record.distress_streetview_url = fields.streetviewUrl;
   record.distress_satellite_url = fields.satelliteUrl;
+  record.distress_property_type = fields.propertyType;
+  record.distress_is_single_family =
+    fields.isSingleFamily == null ? null : fields.isSingleFamily ? "true" : "false";
+  record.distress_sfr_flag = fields.sfrFlag;
   return record;
 }
 

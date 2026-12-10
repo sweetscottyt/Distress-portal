@@ -47,11 +47,13 @@ export type Estimate = {
   missingAddress: number;
   billable: number;
   estimatedUsd: number;
+  needsGeocode: number;
   breakdown: {
     metadataUsd: number;
     streetViewUsd: number;
     satelliteUsd: number;
     gptUsd: number;
+    geocodeUsd: number;
     perPropertyUsd: number;
   };
   reference: string;
@@ -75,6 +77,7 @@ export type Job = {
   startedAt: string | null;
   finishedAt: string | null;
   error: string | null;
+  geocodeNotice: string | null;
 };
 
 export type ResultRow = {
@@ -92,6 +95,9 @@ export type ResultRow = {
   exterior: string | null;
   vacantSigns: boolean | null;
   imageSource: string | null;
+  propertyType: string | null;
+  isSingleFamily: boolean | null;
+  sfrFlag: string | null;
   fromCache: boolean;
   error: string | null;
   attempts: number;
@@ -109,6 +115,7 @@ export type RowQuery = {
   confidence?: string;
   imageSource?: string;
   q?: string;
+  sfr?: "single_family" | "not_single_family" | "not_visible" | "all";
 };
 
 export const api = {

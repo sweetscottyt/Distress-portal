@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ColumnMapping } from "../shared/types.js";
+import { GEOCODE_HINT } from "../shared/propertyType.js";
 import { ACCURACY_NOTE } from "../shared/types.js";
 import { api, type Estimate, type Job, type UploadSummary } from "./api.js";
 import { count, money, statusLabel, when } from "./format.js";
@@ -10,6 +11,8 @@ const FIELDS: { key: keyof ColumnMapping; label: string; hint: string }[] = [
   { key: "city", label: "City", hint: "Optional if the street line is complete" },
   { key: "state", label: "State", hint: "" },
   { key: "zip", label: "ZIP", hint: "" },
+  { key: "latitude", label: "Latitude", hint: "Aims the photos at the house" },
+  { key: "longitude", label: "Longitude", hint: "Pair with latitude" },
   { key: "apn", label: "APN / parcel", hint: "Shown in the table, not sent for imagery" },
   { key: "mailing", label: "Mailing address", hint: "Kept with the original columns" },
   { key: "rowId", label: "Row ID", hint: "Blank cells get a new stable ID" },
@@ -20,6 +23,8 @@ const emptyMapping = (): ColumnMapping => ({
   city: null,
   state: null,
   zip: null,
+  latitude: null,
+  longitude: null,
   apn: null,
   mailing: null,
   fullAddress: null,
@@ -38,6 +43,9 @@ export function Dashboard() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [over, setOver] = useState(false);
+  const [hideGeocodeHint, setHideGeocodeHint] = useState(
+    () => window.localStorage.getItem("distress-geocode-hint") === "1",
+  );
 
   const mappingKey = useMemo(() => JSON.stringify(mapping), [mapping]);
   const mappingReady = Boolean(mapping.address || mapping.fullAddress);
@@ -181,6 +189,21 @@ export function Dashboard() {
             ))}
           </div>
           {!mappingReady ? <p className="banner warn">Map a property address column or a full-address column.</p> : null}
+          {mappingReady && (!mapping.latitude || !mapping.longitude) && !hideGeocodeHint ? (
+            <p className="banner warn">
+              {GEOCODE_HINT}{" "}
+              <button
+                className="texty"
+                type="button"
+                onClick={() => {
+                  window.localStorage.setItem("distress-geocode-hint", "1");
+                  setHideGeocodeHint(true);
+                }}
+              >
+                Dismiss
+              </button>
+            </p>
+          ) : null}
           {upload.sample.length > 0 ? (
             <div className="table-wrap">
               <table>
@@ -211,7 +234,7 @@ export function Dashboard() {
                 <div className="stat"><span>Estimated cost</span><b>{money(estimate.estimatedUsd)}</b></div>
               </div>
               <p className="lede">
-                Street View {money(estimate.breakdown.streetViewUsd)} · satellite {money(estimate.breakdown.satelliteUsd)} · GPT-4o {money(estimate.breakdown.gptUsd)} · coverage checks {money(estimate.breakdown.metadataUsd)}. {estimate.reference}
+                Street View {money(estimate.breakdown.streetViewUsd)} · satellite {money(estimate.breakdown.satelliteUsd)} · GPT-4o {money(estimate.breakdown.gptUsd)} · geocoding {money(estimate.breakdown.geocodeUsd)} · coverage checks {money(estimate.breakdown.metadataUsd)}. {estimate.reference}
               </p>
               <div className="row-actions">
                 <label>

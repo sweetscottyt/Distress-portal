@@ -1,14 +1,28 @@
 import { gptEstimateMicro, MAPS_STATIC_MICRO, STREET_VIEW_MICRO, tokensToMicro } from "../shared/cost.js";
+import type { LatLng } from "../shared/heading.js";
 import type { ImageSource, VisionScore } from "../shared/types.js";
 import { withVisionRetry } from "../shared/vision.js";
 import { NoImageError } from "./errors.js";
 
 export type ImagePayload = { bytes: Buffer; contentType: string };
 
+export type ImageryTarget = {
+  address: string;
+  house: LatLng | null;
+};
+
+export type StreetViewMeta =
+  | { status: "none" }
+  | { status: "ok"; pano: LatLng | null; heading: number | null };
+
+/** Coordinates, a confirmed miss, or a key that is not allowed to geocode. */
+export type GeocodeResult = LatLng | { denied: true } | null;
+
 export interface ImageryClient {
-  streetViewMetadata(address: string): Promise<"ok" | "none">;
-  fetchStreetView(address: string): Promise<ImagePayload>;
-  fetchSatellite(address: string): Promise<ImagePayload>;
+  streetViewMetadata(target: ImageryTarget): Promise<StreetViewMeta>;
+  fetchStreetView(target: ImageryTarget, meta: StreetViewMeta): Promise<ImagePayload>;
+  fetchSatellite(target: ImageryTarget): Promise<ImagePayload>;
+  geocode(address: string): Promise<GeocodeResult>;
 }
 
 export interface VisionClient {
@@ -53,7 +67,7 @@ export function imageSourceOf(progress: Progress): ImageSource {
 }
 
 export async function scoreAddress(args: {
-  address: string;
+  target: ImageryTarget;
   imagery: ImageryClient;
   vision: VisionClient;
   budget: Budget;
@@ -89,15 +103,18 @@ export async function scoreAddress(args: {
     }
   }
 
-  if (!progress.checked) {
-    const meta = await args.imagery.streetViewMetadata(args.address);
+  const needsMetadata = !progress.checked || (progress.hasStreetView && !progress.streetviewId);
+  let meta: StreetViewMeta = { status: "none" };
+  if (needsMetadata) {
+    meta = await args.imagery.streetViewMetadata(args.target);
     progress.checked = true;
-    progress.hasStreetView = meta === "ok";
+    progress.hasStreetView = meta.status === "ok";
     report();
   }
 
   if (progress.hasStreetView && !progress.streetviewId) {
-    const bought = await buyImage(STREET_VIEW_MICRO, () => args.imagery.fetchStreetView(args.address), (id) => {
+    const framing = meta;
+    const bought = await buyImage(STREET_VIEW_MICRO, () => args.imagery.fetchStreetView(args.target, framing), (id) => {
       progress.streetviewId = id;
     });
     if (bought === "stopped") return { type: "stopped", progress };
@@ -108,7 +125,7 @@ export async function scoreAddress(args: {
   }
 
   if (!progress.satelliteId) {
-    const bought = await buyImage(MAPS_STATIC_MICRO, () => args.imagery.fetchSatellite(args.address), (id) => {
+    const bought = await buyImage(MAPS_STATIC_MICRO, () => args.imagery.fetchSatellite(args.target), (id) => {
       progress.satelliteId = id;
     });
     if (bought === "stopped") return { type: "stopped", progress };
@@ -128,7 +145,7 @@ export async function scoreAddress(args: {
         if (progress.streetviewId) images.push({ label: "street view", ...args.readImage(progress.streetviewId) });
         if (progress.satelliteId) images.push({ label: "satellite", ...args.readImage(progress.satelliteId) });
         const result = await args.vision.inspect({
-          address: args.address,
+          address: args.target.address,
           images,
           satelliteMissing: !progress.satelliteId,
           streetViewMissing: !progress.streetviewId,

@@ -374,7 +374,14 @@ function readRowQuery(req: Request): RowQuery {
     confidence,
     imageSource,
     q: qRaw ? qRaw.slice(0, 120) : null,
+    sfr: readSfr(req.query.sfr),
   };
+}
+
+function readSfr(value: unknown): RowQuery["sfr"] {
+  const raw = String(value || "");
+  if (raw === "all" || raw === "not_single_family" || raw === "not_visible" || raw === "single_family") return raw;
+  return "single_family";
 }
 
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {

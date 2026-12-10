@@ -56,6 +56,22 @@ const FULL_ADDRESS_ALIASES = [
 
 const ROW_ID_ALIASES = ["distress row id", "distressrowid"];
 
+const LATITUDE_ALIASES = [
+  "property latitude",
+  "situs latitude",
+  "latitude",
+  "lat",
+];
+
+const LONGITUDE_ALIASES = [
+  "property longitude",
+  "situs longitude",
+  "longitude",
+  "lng",
+  "lon",
+  "long",
+];
+
 export function normalizeHeader(header: string): string {
   return header
     .replace(/^\uFEFF/, "")
@@ -103,6 +119,8 @@ export function detectColumns(headers: string[]): ColumnMapping {
     city: take(slots, CITY_ALIASES),
     state: take(slots, STATE_ALIASES),
     zip: take(slots, ZIP_ALIASES),
+    latitude: take(slots, LATITUDE_ALIASES),
+    longitude: take(slots, LONGITUDE_ALIASES),
     apn: take(slots, APN_ALIASES),
     mailing: take(slots, MAILING_ALIASES),
   };
@@ -127,6 +145,8 @@ export function sanitizeMapping(
     city: pick(input?.city),
     state: pick(input?.state),
     zip: pick(input?.zip),
+    latitude: pick(input?.latitude),
+    longitude: pick(input?.longitude),
     apn: pick(input?.apn),
     mailing: pick(input?.mailing),
     fullAddress: pick(input?.fullAddress),
@@ -140,6 +160,8 @@ export function emptyMapping(): ColumnMapping {
     city: null,
     state: null,
     zip: null,
+    latitude: null,
+    longitude: null,
     apn: null,
     mailing: null,
     fullAddress: null,

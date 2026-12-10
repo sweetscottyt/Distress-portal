@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ACCURACY_NOTE } from "../shared/types.js";
 import { api, type Job, type ResultRow, type RowQuery } from "./api.js";
-import { count, money, sourceLabel, statusLabel } from "./format.js";
+import { count, flagLabel, money, sourceLabel, statusLabel } from "./format.js";
 
 type SortKey = NonNullable<RowQuery["sort"]>;
 
@@ -17,6 +17,10 @@ export function JobPage({ id }: { id: string }) {
   const [confidence, setConfidence] = useState("");
   const [imageSource, setImageSource] = useState("");
   const [q, setQ] = useState("");
+  const [sfr, setSfr] = useState<NonNullable<RowQuery["sfr"]>>("single_family");
+  const [hideGeocodeNotice, setHideGeocodeNotice] = useState(
+    () => window.localStorage.getItem("distress-geocode-denied") === "1",
+  );
   const [error, setError] = useState("");
   const [cap, setCap] = useState("");
   const [active, setActive] = useState<ResultRow | null>(null);
@@ -32,7 +36,7 @@ export function JobPage({ id }: { id: string }) {
         if (stop) return;
         setJob(next.job);
         setCap((current) => (current === "" ? String(next.job.maxSpendUsd) : current));
-        const listed = await api.rows(id, { page, pageSize, sort, dir, minScore, maxScore, confidence, imageSource, q });
+        const listed = await api.rows(id, { page, pageSize, sort, dir, minScore, maxScore, confidence, imageSource, q, sfr });
         if (stop) return;
         setRows(listed.rows);
         setTotal(listed.total);
@@ -46,7 +50,7 @@ export function JobPage({ id }: { id: string }) {
       stop = true;
       if (timer) clearTimeout(timer);
     };
-  }, [id, page, sort, dir, minScore, maxScore, confidence, imageSource, q, rev]);
+  }, [id, page, sort, dir, minScore, maxScore, confidence, imageSource, q, sfr, rev]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -91,6 +95,21 @@ export function JobPage({ id }: { id: string }) {
           <div className="stat"><span>Spend</span><b>{money(job.spendUsd)}</b></div>
         </div>
         {job.error ? <p className="banner bad">{job.error}</p> : null}
+        {job.geocodeNotice && !hideGeocodeNotice ? (
+          <p className="banner warn">
+            {job.geocodeNotice}{" "}
+            <button
+              className="texty"
+              type="button"
+              onClick={() => {
+                window.localStorage.setItem("distress-geocode-denied", "1");
+                setHideGeocodeNotice(true);
+              }}
+            >
+              Dismiss
+            </button>
+          </p>
+        ) : null}
         {job.pauseReason === "cap" ? (
           <p className="banner warn">Spend cap reached. Rows already scored are saved. Raise the cap and resume to continue.</p>
         ) : null}
@@ -136,6 +155,15 @@ export function JobPage({ id }: { id: string }) {
             </select>
           </label>
           <label>
+            Property
+            <select value={sfr} onChange={(event) => { setPage(1); setSfr(event.target.value as NonNullable<RowQuery["sfr"]>); }}>
+              <option value="single_family">Single-family only</option>
+              <option value="all">All properties</option>
+              <option value="not_single_family">Not single-family</option>
+              <option value="not_visible">Not visible</option>
+            </select>
+          </label>
+          <label>
             Imagery
             <select value={imageSource} onChange={(event) => { setPage(1); setImageSource(event.target.value); }}>
               <option value="">Any</option>
@@ -147,6 +175,9 @@ export function JobPage({ id }: { id: string }) {
           </label>
           <label>Search<input value={q} placeholder="Address, APN, or row ID" onChange={(event) => { setPage(1); setQ(event.target.value); }} /></label>
         </div>
+        {sfr === "single_family" ? (
+          <p className="sub">Not single-family and not-visible rows are hidden here. They stay in the download, flagged in distress_sfr_flag.</p>
+        ) : null}
         <div className="table-wrap">
           <table>
             <thead>
@@ -170,7 +201,11 @@ export function JobPage({ id }: { id: string }) {
                     <div className="sub">{row.apn ? `APN ${row.apn} · ` : ""}{row.distressRowId}</div>
                     {row.error ? <div className="sub">{row.error}</div> : null}
                   </td>
-                  <td>{row.confidence || "—"}{row.vacantSigns ? <div className="tag">Vacant signs</div> : null}</td>
+                  <td>
+                    {row.confidence || "—"}
+                    {row.vacantSigns ? <div className="tag">Vacant signs</div> : null}
+                    {flagLabel(row.sfrFlag) ? <div className="tag">{flagLabel(row.sfrFlag)}</div> : null}
+                  </td>
                   <td>{sourceLabel(row.imageSource)}{row.fromCache ? <div className="sub">Cached</div> : null}</td>
                   <td>
                     <div className="thumbs">

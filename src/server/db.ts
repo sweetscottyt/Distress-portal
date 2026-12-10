@@ -40,6 +40,7 @@ export type JobRecord = {
   started_at: string | null;
   finished_at: string | null;
   error: string | null;
+  geocode_notice: string | null;
 };
 
 export type JobRow = {
@@ -70,10 +71,22 @@ export type JobRow = {
   from_cache: number;
   error: string | null;
   updated_at: string;
+  latitude: number | null;
+  longitude: number | null;
+  cache_key: string;
+  property_type: string | null;
+  is_single_family: number | null;
+  sfr_flag: string | null;
 };
 
 export type CacheRecord = {
+  cache_key: string;
   normalized_address: string;
+  latitude: number | null;
+  longitude: number | null;
+  property_type: string | null;
+  is_single_family: number | null;
+  sfr_flag: string | null;
   score: number;
   confidence: string;
   reasons_json: string;
@@ -85,6 +98,13 @@ export type CacheRecord = {
   streetview_image_id: string | null;
   satellite_image_id: string | null;
   cost_micro: number;
+  created_at: string;
+};
+
+export type GeocodeCacheRecord = {
+  normalized_address: string;
+  latitude: number | null;
+  longitude: number | null;
   created_at: string;
 };
 
@@ -132,7 +152,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   updated_at TEXT NOT NULL,
   started_at TEXT,
   finished_at TEXT,
-  error TEXT
+  error TEXT,
+  geocode_notice TEXT
 );
 
 CREATE TABLE IF NOT EXISTS job_rows (
@@ -162,13 +183,25 @@ CREATE TABLE IF NOT EXISTS job_rows (
   cost_micro INTEGER NOT NULL DEFAULT 0,
   from_cache INTEGER NOT NULL DEFAULT 0,
   error TEXT,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  latitude REAL,
+  longitude REAL,
+  cache_key TEXT NOT NULL DEFAULT '',
+  property_type TEXT,
+  is_single_family INTEGER,
+  sfr_flag TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_job_rows_status ON job_rows(job_id, status, row_index);
 CREATE INDEX IF NOT EXISTS idx_job_rows_score ON job_rows(job_id, score);
 
 CREATE TABLE IF NOT EXISTS address_cache (
-  normalized_address TEXT PRIMARY KEY,
+  cache_key TEXT PRIMARY KEY,
+  normalized_address TEXT NOT NULL,
+  latitude REAL,
+  longitude REAL,
+  property_type TEXT,
+  is_single_family INTEGER,
+  sfr_flag TEXT,
   score REAL NOT NULL,
   confidence TEXT NOT NULL,
   reasons_json TEXT NOT NULL,
@@ -180,6 +213,14 @@ CREATE TABLE IF NOT EXISTS address_cache (
   streetview_image_id TEXT,
   satellite_image_id TEXT,
   cost_micro INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_address_cache_norm ON address_cache(normalized_address);
+
+CREATE TABLE IF NOT EXISTS geocode_cache (
+  normalized_address TEXT PRIMARY KEY,
+  latitude REAL,
+  longitude REAL,
   created_at TEXT NOT NULL
 );
 
@@ -219,7 +260,66 @@ export function openDatabase(dataDir: string): PortalDb {
   db.pragma("busy_timeout = 5000");
   db.pragma("synchronous = NORMAL");
   db.exec(SCHEMA);
+  migrate(db);
   return db;
+}
+
+function tableColumns(db: PortalDb, table: string): Set<string> {
+  const rows = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  return new Set(rows.map((row) => row.name));
+}
+
+function ensureColumn(db: PortalDb, table: string, name: string, definition: string): void {
+  if (tableColumns(db, table).has(name)) return;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
+}
+
+function migrate(db: PortalDb): void {
+  const cacheCols = tableColumns(db, "address_cache");
+  if (!cacheCols.has("cache_key")) {
+    db.exec("ALTER TABLE address_cache RENAME TO address_cache_legacy");
+    db.exec(`
+      CREATE TABLE address_cache (
+        cache_key TEXT PRIMARY KEY,
+        normalized_address TEXT NOT NULL,
+        latitude REAL,
+        longitude REAL,
+        property_type TEXT,
+        is_single_family INTEGER,
+        sfr_flag TEXT,
+        score REAL NOT NULL,
+        confidence TEXT NOT NULL,
+        reasons_json TEXT NOT NULL,
+        roof TEXT NOT NULL,
+        yard TEXT NOT NULL,
+        exterior TEXT NOT NULL,
+        vacant_signs INTEGER NOT NULL,
+        image_source TEXT NOT NULL,
+        streetview_image_id TEXT,
+        satellite_image_id TEXT,
+        cost_micro INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+    `);
+    db.exec(`
+      INSERT INTO address_cache (
+        cache_key, normalized_address, score, confidence, reasons_json, roof, yard, exterior,
+        vacant_signs, image_source, streetview_image_id, satellite_image_id, cost_micro, created_at
+      )
+      SELECT normalized_address || '|addr', normalized_address, score, confidence, reasons_json, roof, yard, exterior,
+        vacant_signs, image_source, streetview_image_id, satellite_image_id, cost_micro, created_at
+      FROM address_cache_legacy
+    `);
+    db.exec("DROP TABLE address_cache_legacy");
+    db.exec("CREATE INDEX IF NOT EXISTS idx_address_cache_norm ON address_cache(normalized_address)");
+  }
+  ensureColumn(db, "job_rows", "latitude", "REAL");
+  ensureColumn(db, "job_rows", "longitude", "REAL");
+  ensureColumn(db, "job_rows", "cache_key", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "job_rows", "property_type", "TEXT");
+  ensureColumn(db, "job_rows", "is_single_family", "INTEGER");
+  ensureColumn(db, "job_rows", "sfr_flag", "TEXT");
+  ensureColumn(db, "jobs", "geocode_notice", "TEXT");
 }
 
 export function insertUpload(
@@ -324,6 +424,12 @@ export type NewJobRow = {
   from_cache: number;
   error: string | null;
   updated_at: string;
+  latitude: number | null;
+  longitude: number | null;
+  cache_key: string;
+  property_type: string | null;
+  is_single_family: number | null;
+  sfr_flag: string | null;
 };
 
 export function insertJobRows(db: PortalDb, rows: NewJobRow[]): void {
@@ -331,11 +437,13 @@ export function insertJobRows(db: PortalDb, rows: NewJobRow[]): void {
     `INSERT INTO job_rows (
       job_id, upload_row_id, row_index, distress_row_id, normalized_address, display_address, apn,
       status, score, confidence, reasons_json, roof, yard, exterior, vacant_signs, image_source,
-      streetview_image_id, satellite_image_id, imagery_checked, has_street_view, from_cache, error, updated_at
+      streetview_image_id, satellite_image_id, imagery_checked, has_street_view, from_cache, error, updated_at,
+      latitude, longitude, cache_key, property_type, is_single_family, sfr_flag
     ) VALUES (
       @job_id, @upload_row_id, @row_index, @distress_row_id, @normalized_address, @display_address, @apn,
       @status, @score, @confidence, @reasons_json, @roof, @yard, @exterior, @vacant_signs, @image_source,
-      @streetview_image_id, @satellite_image_id, @imagery_checked, @has_street_view, @from_cache, @error, @updated_at
+      @streetview_image_id, @satellite_image_id, @imagery_checked, @has_street_view, @from_cache, @error, @updated_at,
+      @latitude, @longitude, @cache_key, @property_type, @is_single_family, @sfr_flag
     )`,
   );
   const tx = db.transaction((batch: NewJobRow[]) => {
@@ -487,6 +595,12 @@ export function markRowDone(
     error: string | null;
     streetviewId?: string | null;
     satelliteId?: string | null;
+    propertyType?: string | null;
+    isSingleFamily?: number | null;
+    sfrFlag?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+    cacheKey?: string | null;
   },
 ): void {
   db.prepare(
@@ -504,6 +618,12 @@ export function markRowDone(
       error = ?,
       streetview_image_id = COALESCE(?, streetview_image_id),
       satellite_image_id = COALESCE(?, satellite_image_id),
+      property_type = COALESCE(?, property_type),
+      is_single_family = COALESCE(?, is_single_family),
+      sfr_flag = COALESCE(?, sfr_flag),
+      latitude = COALESCE(?, latitude),
+      longitude = COALESCE(?, longitude),
+      cache_key = CASE WHEN ? IS NOT NULL AND ? != '' THEN ? ELSE cache_key END,
       imagery_checked = 1,
       updated_at = ?
      WHERE id = ?`,
@@ -520,6 +640,14 @@ export function markRowDone(
     fields.error,
     fields.streetviewId ?? null,
     fields.satelliteId ?? null,
+    fields.propertyType ?? null,
+    fields.isSingleFamily ?? null,
+    fields.sfrFlag ?? null,
+    fields.latitude ?? null,
+    fields.longitude ?? null,
+    fields.cacheKey ?? null,
+    fields.cacheKey ?? null,
+    fields.cacheKey ?? null,
     nowIso(),
     rowId,
   );
@@ -610,22 +738,28 @@ export function cancelJob(db: PortalDb, jobId: string): void {
   ).run(now, now, jobId);
 }
 
-export function getCache(db: PortalDb, normalized: string): CacheRecord | undefined {
-  return db.prepare(`SELECT * FROM address_cache WHERE normalized_address = ?`).get(normalized) as
-    | CacheRecord
-    | undefined;
+export function getCache(db: PortalDb, cacheKey: string): CacheRecord | undefined {
+  return db.prepare(`SELECT * FROM address_cache WHERE cache_key = ?`).get(cacheKey) as CacheRecord | undefined;
 }
 
 export function upsertCache(db: PortalDb, record: CacheRecord): void {
   db.prepare(
     `INSERT INTO address_cache (
-      normalized_address, score, confidence, reasons_json, roof, yard, exterior, vacant_signs,
+      cache_key, normalized_address, latitude, longitude, property_type, is_single_family, sfr_flag,
+      score, confidence, reasons_json, roof, yard, exterior, vacant_signs,
       image_source, streetview_image_id, satellite_image_id, cost_micro, created_at
     ) VALUES (
-      @normalized_address, @score, @confidence, @reasons_json, @roof, @yard, @exterior, @vacant_signs,
+      @cache_key, @normalized_address, @latitude, @longitude, @property_type, @is_single_family, @sfr_flag,
+      @score, @confidence, @reasons_json, @roof, @yard, @exterior, @vacant_signs,
       @image_source, @streetview_image_id, @satellite_image_id, @cost_micro, @created_at
     )
-    ON CONFLICT(normalized_address) DO UPDATE SET
+    ON CONFLICT(cache_key) DO UPDATE SET
+      normalized_address = excluded.normalized_address,
+      latitude = excluded.latitude,
+      longitude = excluded.longitude,
+      property_type = excluded.property_type,
+      is_single_family = excluded.is_single_family,
+      sfr_flag = excluded.sfr_flag,
       score = excluded.score,
       confidence = excluded.confidence,
       reasons_json = excluded.reasons_json,
@@ -639,6 +773,44 @@ export function upsertCache(db: PortalDb, record: CacheRecord): void {
       cost_micro = excluded.cost_micro,
       created_at = excluded.created_at`,
   ).run(record);
+}
+
+export function getGeocodeCache(db: PortalDb, normalized: string): GeocodeCacheRecord | undefined {
+  return db.prepare(`SELECT * FROM geocode_cache WHERE normalized_address = ?`).get(normalized) as
+    | GeocodeCacheRecord
+    | undefined;
+}
+
+export function putGeocodeCache(
+  db: PortalDb,
+  normalized: string,
+  point: { lat: number; lng: number } | null,
+): void {
+  db.prepare(
+    `INSERT INTO geocode_cache (normalized_address, latitude, longitude, created_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(normalized_address) DO UPDATE SET
+       latitude = excluded.latitude,
+       longitude = excluded.longitude,
+       created_at = excluded.created_at`,
+  ).run(normalized, point?.lat ?? null, point?.lng ?? null, nowIso());
+}
+
+export function setGeocodeNotice(db: PortalDb, jobId: string, notice: string): void {
+  db.prepare(
+    `UPDATE jobs SET geocode_notice = COALESCE(geocode_notice, ?), updated_at = ? WHERE id = ?`,
+  ).run(notice, nowIso(), jobId);
+}
+
+export function saveRowTarget(
+  db: PortalDb,
+  rowId: number,
+  house: { lat: number; lng: number } | null,
+  cacheKey: string,
+): void {
+  db.prepare(
+    `UPDATE job_rows SET latitude = ?, longitude = ?, cache_key = ?, updated_at = ? WHERE id = ?`,
+  ).run(house?.lat ?? null, house?.lng ?? null, cacheKey, nowIso(), rowId);
 }
 
 export function insertImage(db: PortalDb, image: ImageRecord): void {
@@ -664,6 +836,7 @@ export type RowQuery = {
   confidence: string | null;
   imageSource: string | null;
   q: string | null;
+  sfr: "single_family" | "not_single_family" | "not_visible" | "all";
 };
 
 function likePattern(q: string): string {
@@ -688,6 +861,12 @@ export function queryJobRows(db: PortalDb, jobId: string, query: RowQuery): { to
   if (query.imageSource) {
     where.push(`image_source = ?`);
     params.push(query.imageSource);
+  }
+  if (query.sfr === "single_family") {
+    where.push(`(sfr_flag IS NULL OR sfr_flag = 'single_family')`);
+  } else if (query.sfr === "not_single_family" || query.sfr === "not_visible") {
+    where.push(`sfr_flag = ?`);
+    params.push(query.sfr);
   }
   if (query.q) {
     const pattern = likePattern(query.q);

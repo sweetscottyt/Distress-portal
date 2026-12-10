@@ -9,8 +9,8 @@ Built for lists in Renton (King County) and Moses Lake (Grant County). Scores ar
 1. Sign in with `PORTAL_PASSWORD`.
 2. Upload a PropStream CSV or XLSX. Columns are matched by header name (Address, Property Address, Situs Address, Site Address, City, State, ZIP, APN / parcel number, mailing address, or a single full-address column). You can remap them if detection is wrong. Every original column is kept.
 3. The app adds `distress_row_id`. Re-importing a ranked file keeps those IDs. If that column was dropped, the upload screen says so.
-4. Before spending anything, you see an estimated cost and set a max spend. The reference point is about **$150 per 10,000 properties** that have street-level photos. Coverage checks are free. Addresses already scored are cached and are not billed again.
-5. For each new address the job calls the Street View metadata endpoint (free). If there is coverage it downloads a 640×640 Street View image, and it always requests a 640×640 satellite image at zoom 20. If Street View is missing, the score uses satellite only and is flagged. Images go to `gpt-4o` at temperature 0 with a strict JSON response. Invalid JSON is retried once.
+4. Before spending anything, you see an estimated cost and set a max spend. The reference point is about **$150 per 10,000 properties** that have street-level photos. Coverage checks are free. Addresses already scored with the same coordinates are cached and are not billed again.
+5. For each new address the job uses Latitude/Longitude columns when the export has them. If those columns are missing it tries the Google Geocoding API, and if that API is not enabled it falls back to the address text and says so once. With coordinates, Street View metadata (`source=outdoor`) supplies the panorama location, the camera heading is aimed from that panorama at the house (field of view 75), and the satellite image is centered on the house. Without coordinates the photos are requested by address text. Images are 640×640. If Street View is missing, the score uses satellite only and is flagged. Images go to `gpt-4o` at temperature 0 with a strict JSON response. Invalid JSON is retried once. Anything that is not a single-family house, or is not visible, is forced to low confidence and flagged so it can be filtered out of the working list.
 6. Download the full list as CSV or XLSX, worst score first. Past runs stay in the list and can be downloaded again. Thumbnails on the results page are served by the app and require the login cookie.
 
 The job runs in the web process, survives restarts (rows left in progress are picked back up), retries failed calls with exponential backoff, and pauses when the spend cap is reached. Raise the cap and resume to continue. Concurrency is 1–8.
@@ -27,7 +27,7 @@ Secrets come only from the environment. Nothing in this repo is a credential, an
 | `OPENAI_API_KEY` | To score | Used server-side for `gpt-4o` vision. |
 | `PORTAL_PASSWORD` | Always | Login password for the portal. |
 | `SESSION_SECRET` | Production | Signs the session cookie. Required when `NODE_ENV=production`. Generate one with `openssl rand -base64 32`. |
-| `PORT` | Railway sets this | HTTP port. Defaults to `3000` locally. |
+| `PORT` | Railway sets this | The process always listens on `PORT`. Railway often uses 8080. If `PORT` is unset, the app uses 3000 for local runs. |
 | `DATA_DIR` | Recommended | Where SQLite, uploads, and images are stored. Defaults to `./data`. Point this at the Railway volume. |
 | `PUBLIC_BASE_URL` | Optional | Public origin with no trailing slash, used in image links inside downloaded files. Example: `https://your-app.up.railway.app`. |
 | `SAMPLE_MAX_SPEND` | Optional | Dollar cap for `npm run sample`. Defaults to that file's estimate. |
@@ -44,7 +44,7 @@ cp .env.example .env
 npm run dev
 ```
 
-The API listens on `PORT` (3000) and Vite on http://localhost:5173. Vite proxies `/api` and `/health`.
+The API listens on `PORT` (3000 only when that variable is unset) and Vite on http://localhost:5173. Vite proxies `/api` and `/health` to the same port.
 
 Production mode, after a build:
 
@@ -76,7 +76,7 @@ This writes `path.ranked.csv` next to the input and reuses `DATA_DIR`, so a seco
 
 ## Railway
 
-The repo includes a `Dockerfile` and `railway.toml`. Railway should build with the Dockerfile. The process listens on `PORT` and the health check path is `/health`.
+The repo includes a `Dockerfile` and `railway.toml`. Railway should build with the Dockerfile. Do not set `PORT` in the image: Railway injects it (often 8080) and the server binds to that value. The health check path is `/health`.
 
 1. Create a Railway service from this GitHub repo. Leave the builder on Dockerfile.
 2. Add a persistent volume and mount it at `/data`.
@@ -105,6 +105,8 @@ Cached rows are keyed by a normalized address (case, punctuation, ZIP+4, and com
 
 Original columns stay, in their original order, with these added:
 
-`distress_row_id`, `distress_score`, `distress_confidence`, `distress_reasons`, `distress_roof`, `distress_yard`, `distress_exterior`, `distress_vacant_signs`, `distress_image_source`, `distress_streetview_url`, `distress_satellite_url`
+`distress_row_id`, `distress_score`, `distress_confidence`, `distress_reasons`, `distress_roof`, `distress_yard`, `distress_exterior`, `distress_vacant_signs`, `distress_image_source`, `distress_streetview_url`, `distress_satellite_url`, `distress_property_type`, `distress_is_single_family`, `distress_sfr_flag`
+
+`distress_sfr_flag` is `single_family`, `not_single_family`, or `not_visible`. The results table hides the last two until you change the property filter. The download still contains every row.
 
 `distress_image_source` is `streetview+satellite`, `satellite-only`, `streetview-only` (satellite could not be fetched), or `none`. Image URLs point at this app and only load for a signed-in browser.
